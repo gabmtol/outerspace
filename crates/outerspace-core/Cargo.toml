@@ -15,6 +15,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 jsonc-parser = { version = "0.34.0", features = ["cst"] }
 sha2 = "0.11.1"
 toml_edit = "0.25.17"
+jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 
 [dev-dependencies]
 tracing-subscriber = "0.3.23"
@@ -25,7 +26,11 @@ features = [
     "Win32_Foundation",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Display",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_Security_Cryptography",

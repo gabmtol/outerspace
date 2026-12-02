@@ -34,6 +34,12 @@ pub struct Screenshot {
 #[error("screenshot failed: {0}")]
 pub struct CaptureError(String);
 
+impl CaptureError {
+    pub(crate) fn new(message: String) -> Self {
+        CaptureError(message)
+    }
+}
+
 /// Copies `area` (desktop coordinates) off the screen at full resolution.
 pub fn grab(area: Rect) -> Result<RgbImage, CaptureError> {
     grab_scaled(area, area.w)
@@ -142,5 +148,28 @@ mod tests {
         let jpeg = encode(&image, 1.0, Format::Jpeg).unwrap();
         assert_eq!((jpeg.width, jpeg.height), (1920, 1080));
         assert!(jpeg.bytes.starts_with(&[0xFF, 0xD8]));
+    }
+
+    /// Times each step of a live-view frame on the virtual display.
+    /// `cargo test --release -p outerspace-core frame_costs -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs the virtual display switched on"]
+    fn frame_costs() {
+        let display = crate::display::parsec::plugged_display().expect("switch the virtual display on first");
+        let time = |label: &str, f: &mut dyn FnMut()| {
+            f();
+            let started = std::time::Instant::now();
+            for _ in 0..10 {
+                f();
+            }
+            println!("{label}: {:.1?}", started.elapsed() / 10);
+        };
+        let mut full = None;
+        time("grab full", &mut || full = Some(grab(display).unwrap()));
+        time("grab scaled 960", &mut || drop(grab_scaled(display, 960).unwrap()));
+        let full = full.unwrap();
+        let mut size = 0;
+        time("jpeg full q80", &mut || size = encode(&full, 1.0, Format::Jpeg).unwrap().bytes.len());
+        println!("  {} KB at {}x{}", size / 1024, full.width(), full.height());
     }
 }

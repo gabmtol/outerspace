@@ -7,6 +7,7 @@ pub mod config;
 pub mod display;
 pub mod geom;
 pub mod input;
+pub mod live;
 pub mod paths;
 pub mod power;
 pub mod setup;
