@@ -34,7 +34,7 @@ const status: Status = {
   power: power(),
   installing: false,
   port: 7342,
-  version: "0.1.6",
+  version: "0.1.7",
   autostart: false,
   transparency: true,
   windows:
