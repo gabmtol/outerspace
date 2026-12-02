@@ -79,10 +79,14 @@ const image = shot.result.content.find((c) => c.type === "image");
 const info = text(shot.result);
 writeFileSync(join(out, "smoke-screenshot.png"), Buffer.from(image.data, "base64"));
 console.log(`screenshot (${shot.ms} ms):`, JSON.stringify(info));
-check(image?.mimeType === "image/png" && info.width === 1280 && info.height === 720, "screenshot is a 1280x720 PNG");
+const shotSize = [Math.round((status.display.width * 2) / 3), Math.round((status.display.height * 2) / 3)];
+check(
+  image?.mimeType === "image/png" && info.width === shotSize[0] && info.height === shotSize[1],
+  `screenshot is a ${shotSize.join("x")} PNG (2/3 of the display)`,
+);
 
 const moved = text((await call("move_window", { hwnd, preset: "left" })).result);
-check(moved.rect?.x === 0 && moved.rect?.w === 960, `move_window left -> ${JSON.stringify(moved.rect)}`);
+check(moved.rect?.x === 0 && moved.rect?.w === status.display.width / 2, `move_window left -> ${JSON.stringify(moved.rect)}`);
 
 const escape = await call("move_window", { hwnd, x: -5000, y: 0 });
 check(escape.result.isError === true, "move_window refuses to put a window outside the virtual display");
