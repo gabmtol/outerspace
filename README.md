@@ -55,7 +55,9 @@ OpenCode   ────┘          (abre o app se preciso)                     
                                                                       └─ clique/teclado sem mover seu cursor
 ```
 
-Ferramentas MCP: `status`, `launch`, `list_windows`, `screenshot`, `click`, `type_text`, `press_keys`, `scroll`, `move_window`, `close_window`, `return_window`.
+Ferramentas MCP: `status`, `launch`, `list_windows`, `screenshot`, `click`, `type_text`, `press_keys`, `scroll`, `move_window`, `close_window`, `return_window`, `lock_focus`.
+
+**Lock focus (experimental).** Alguns programas ficam mais lentos quando perdem o foco: o Roblox Studio, por exemplo, renderiza a 1/4 do FPS. Com `lock_focus`, o agente faz uma janela do monitor virtual continuar achando que está ativa enquanto você trabalha em outro programa. O seu foco real, o mouse e o teclado não mudam: o OuterSpace só manda para a janela os avisos de ativação que o Windows mandaria (`WM_ACTIVATEAPP`, `WM_NCACTIVATE`, `WM_SETFOCUS`). Programas que perguntam ao Windows quem está em primeiro plano não são enganados, então confira o efeito. No Roblox Studio em Play Test, sem foco, o uso de GPU passou de ~4% para ~17% com o lock (de 15 para 60 FPS). O lock acaba sozinho quando a janela fecha ou sai do monitor virtual; no app, a janela travada aparece no dock com um ponto no canto do ícone.
 
 Configuração manual (o botão **Add** faz isso por você):
 
@@ -143,6 +145,7 @@ O ícone é o **Twin**: uma tela laranja e a sua gêmea virtual de vidro fosco. 
 | v1 | Setup em um clique para o app do Claude (Claude Desktop) | ✅ |
 | v1 | Devolver janelas: pelos ícones na janela do app ou com `return_window` | ✅ |
 | v1 | Ligar o monitor virtual quando o app inicia (PC sem monitor) | ✅ |
+| v1 | `lock_focus`: o app acha que está ativo sem tirar o seu foco | ✅ Roblox Studio a 60 FPS sem foco |
 | v1 | `ui_tree` e `wait_for` para os agentes | |
 | v1 | Atualização automática | |
 | v1 | `drag` e `focus_window` | |

@@ -1,6 +1,7 @@
 //! Top-level windows: listing them, moving them onto the virtual display and closing them, without
 //! ever activating them. Launching lives in [`launch`].
 
+mod focus_lock;
 mod icon;
 mod keeper;
 mod launch;
@@ -27,6 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
+pub use focus_lock::FocusLock;
 pub use icon::icon_png;
 pub use keeper::Keeper;
 pub use launch::{LaunchRequest, Launched, launch};

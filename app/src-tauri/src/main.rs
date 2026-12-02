@@ -10,7 +10,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use outerspace_core::apps::Keeper;
+use outerspace_core::apps::{FocusLock, Keeper};
 use outerspace_core::display::parsec::ParsecVdd;
 use outerspace_core::input::fence::Fence;
 use outerspace_core::{MCP_PORT, PowerController, PowerState, config, paths, system};
@@ -75,12 +75,20 @@ fn main() {
                     _ => None,
                 }
             }));
+            // Tells agent windows they are still active while the user works elsewhere.
+            let focus = Arc::new(FocusLock::start({
+                let power = power.clone();
+                move || match power.state() {
+                    PowerState::On { display } => Some(display.rect()),
+                    _ => None,
+                }
+            }));
             let mcp_stop = CancellationToken::new();
             tauri::async_runtime::spawn({
-                let (power, keeper, stop) = (power.clone(), keeper.clone(), mcp_stop.clone());
+                let (power, keeper, focus, stop) = (power.clone(), keeper.clone(), focus.clone(), mcp_stop.clone());
                 let token = settings.token;
                 async move {
-                    if let Err(err) = outerspace_mcp::run(power, keeper, MCP_PORT, token, stop).await {
+                    if let Err(err) = outerspace_mcp::run(power, keeper, focus, MCP_PORT, token, stop).await {
                         tracing::error!(%err, port = MCP_PORT, "MCP server could not run");
                     }
                 }
@@ -88,6 +96,7 @@ fn main() {
             app.manage(commands::AppState {
                 power,
                 keeper,
+                focus,
                 installing: AtomicBool::new(false),
                 turn_on_at_start: AtomicBool::new(settings.turn_on_at_start),
                 mcp_stop,
@@ -119,6 +128,7 @@ fn main() {
         } else if let RunEvent::Exit = event {
             let state = app.state::<commands::AppState>();
             state.mcp_stop.cancel();
+            state.focus.unlock_all();
             // Unplug cleanly; the driver would also drop the display ~1 s after the pings stop.
             state.power.turn_off();
             tracing::info!("OuterSpace exiting");

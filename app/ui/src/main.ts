@@ -146,7 +146,7 @@ function render(status: Status): void {
 
 /** The windows on the virtual display, as icons: clicking one moves it to the user's screen. */
 function renderDock(windows: DisplayWindow[]): void {
-  const key = JSON.stringify(windows.map((win) => [win.hwnd, win.title, win.icon !== null]));
+  const key = JSON.stringify(windows.map((win) => [win.hwnd, win.title, win.icon !== null, win.focusLocked]));
   if (key === dockKey) return;
   dockKey = key;
   dock.hidden = windows.length === 0;
@@ -155,7 +155,8 @@ function renderDock(windows: DisplayWindow[]): void {
       const name = win.title || win.process;
       const button = document.createElement("button");
       button.className = "dock-item";
-      button.title = t("dock.bringBack", { name });
+      button.title = t(win.focusLocked ? "dock.bringBackLocked" : "dock.bringBack", { name });
+      button.classList.toggle("locked", win.focusLocked);
       button.setAttribute("aria-label", button.title);
       if (win.icon) {
         const icon = document.createElement("img");

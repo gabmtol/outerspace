@@ -43,6 +43,8 @@ export interface DisplayWindow {
   process: string;
   /** `data:` URL of its icon. */
   icon: string | null;
+  /** An agent locked its focus: it is told it is active while you work elsewhere. */
+  focusLocked: boolean;
 }
 
 export interface Status {

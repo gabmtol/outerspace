@@ -43,6 +43,7 @@
   },
   "dock": {
     "bringBack": "{name}\nClick to move it to your screen",
+    "bringBackLocked": "{name}\nFocus locked by an agent: it acts as if active while you work elsewhere\nClick to move it to your screen",
     "broughtBack": "Moved “{name}” to your screen"
   },
   "peek": {

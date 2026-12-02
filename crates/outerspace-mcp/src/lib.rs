@@ -13,7 +13,7 @@ use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use outerspace_core::apps::Keeper;
+use outerspace_core::apps::{FocusLock, Keeper};
 use outerspace_core::{PowerController, paths};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
@@ -22,11 +22,12 @@ pub use tokio_util::sync::CancellationToken;
 pub use tools::OuterSpace;
 
 /// Serves `http://127.0.0.1:{port}/mcp` (plus an unauthenticated `/health`) until `cancel` fires.
-/// `keeper` holds the agents' windows on the virtual display; the app shares it so the user can take
-/// one back.
+/// `keeper` holds the agents' windows on the virtual display and `focus` their focus locks; the app
+/// shares both so the user can take a window back.
 pub async fn run(
     power: Arc<PowerController>,
     keeper: Arc<Keeper>,
+    focus: Arc<FocusLock>,
     port: u16,
     token: String,
     cancel: CancellationToken,
@@ -38,7 +39,9 @@ pub async fn run(
     config.cancellation_token = cancel.child_token();
     let last_clicked = Arc::default();
     let service = StreamableHttpService::new(
-        move || Ok(OuterSpace::new(power.clone(), log.clone(), keeper.clone(), Arc::clone(&last_clicked))),
+        move || {
+            Ok(OuterSpace::new(power.clone(), log.clone(), keeper.clone(), focus.clone(), Arc::clone(&last_clicked)))
+        },
         Arc::new(LocalSessionManager::default()),
         config,
     );

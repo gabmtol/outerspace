@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
-use outerspace_core::apps::{Keeper, WindowInfo};
+use outerspace_core::apps::{FocusLock, Keeper, WindowInfo};
 use outerspace_core::display::scale::Scales;
 use outerspace_core::input::fence::Fence;
 use outerspace_core::setup::{self, Client, ClientInfo};
@@ -18,6 +18,7 @@ use crate::tray;
 pub struct AppState {
     pub power: Arc<PowerController>,
     pub keeper: Arc<Keeper>,
+    pub focus: Arc<FocusLock>,
     pub installing: AtomicBool,
     /// Mirrors `turn_on_at_start` in config.json.
     pub turn_on_at_start: AtomicBool,
@@ -50,18 +51,21 @@ pub struct Status {
 
 /// A window on the virtual display, as the UI lists it.
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DisplayWindow {
     hwnd: i64,
     title: String,
     process: String,
     /// `data:` URL of its icon.
     icon: Option<String>,
+    /// An agent locked its focus (`lock_focus`).
+    focus_locked: bool,
 }
 
 /// Icons by window, so the UI's refresh every few seconds doesn't draw them all again.
 static ICONS: LazyLock<Mutex<HashMap<i64, Option<String>>>> = LazyLock::new(Mutex::default);
 
-fn with_icons(windows: Vec<WindowInfo>) -> Vec<DisplayWindow> {
+fn with_icons(windows: Vec<WindowInfo>, focus: &FocusLock) -> Vec<DisplayWindow> {
     let mut icons = ICONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     icons.retain(|hwnd, _| windows.iter().any(|w| w.hwnd == *hwnd));
     windows
@@ -74,6 +78,7 @@ fn with_icons(windows: Vec<WindowInfo>) -> Vec<DisplayWindow> {
                     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
                 })
                 .clone(),
+            focus_locked: focus.is_locked(w.hwnd),
             hwnd: w.hwnd,
             title: w.title,
             process: w.process,
@@ -87,7 +92,7 @@ pub fn snapshot(app: &AppHandle) -> Status {
     let windows = match &power {
         PowerState::On { display } => {
             let rect = display.rect();
-            with_icons(apps::list().into_iter().filter(|w| w.rect.fraction_inside(&rect) > 0.5).collect())
+            with_icons(apps::list().into_iter().filter(|w| w.rect.fraction_inside(&rect) > 0.5).collect(), &state.focus)
         }
         _ => Vec::new(),
     };
@@ -181,7 +186,9 @@ pub async fn status(app: AppHandle) -> Status {
 /// the user picked it in the window list.
 #[tauri::command]
 pub async fn bring_back(app: AppHandle, hwnd: i64) -> Result<Status, String> {
-    app.state::<AppState>().keeper.forget(hwnd);
+    let state = app.state::<AppState>();
+    state.keeper.forget(hwnd);
+    state.focus.unlock(hwnd);
     tauri::async_runtime::spawn_blocking(move || apps::bring_back(hwnd, true))
         .await
         .map_err(|e| e.to_string())?

@@ -49,10 +49,10 @@ const call = async (name, args = {}) => {
 const { tools } = await client.listTools();
 console.log("tools:", tools.map((t) => t.name).join(", "));
 check(
-  ["status", "launch", "list_windows", "screenshot", "move_window", "close_window"].every((n) =>
+  ["status", "launch", "list_windows", "screenshot", "move_window", "close_window", "return_window", "lock_focus"].every((n) =>
     tools.some((t) => t.name === n),
   ),
-  "all phase-2 tools are listed",
+  "all the tools are listed",
 );
 
 const status = text((await call("status")).result);
@@ -86,6 +86,16 @@ check(moved.rect?.x === 0 && moved.rect?.w === 960, `move_window left -> ${JSON.
 
 const escape = await call("move_window", { hwnd, x: -5000, y: 0 });
 check(escape.result.isError === true, "move_window refuses to put a window outside the virtual display");
+
+const locked = text((await call("lock_focus", { hwnd })).result);
+check(locked.locked === true, "lock_focus locked it");
+const lockedListed = text((await call("list_windows")).result).find((w) => w.hwnd === hwnd);
+check(lockedListed?.focus_locked === true && !lockedListed.focused, "list_windows shows the lock, without the real focus");
+check(text((await call("status")).result).focus_locked?.includes(hwnd), "status lists the lock");
+check(text((await call("lock_focus", { hwnd })).result).locked === true, "lock_focus is idempotent");
+const unlocked = text((await call("lock_focus", { hwnd, enabled: false })).result);
+check(unlocked.locked === false && unlocked.was_locked === true, "lock_focus enabled:false unlocked it");
+check((await call("lock_focus", { hwnd: 1 })).result.isError === true, "lock_focus refuses a window that is not there");
 
 const closed = text((await call("close_window", { hwnd })).result);
 check(closed.closed === true, "close_window closed it");

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
-use outerspace_core::apps::{self, Keeper, LaunchRequest, WindowInfo};
+use outerspace_core::apps::{self, FocusLock, Keeper, LaunchRequest, WindowInfo};
 use outerspace_core::capture::{self, Format};
 use outerspace_core::input::{self, Button, keys};
 use outerspace_core::{DisplayInfo, PowerController, PowerState, Rect};
@@ -34,6 +34,8 @@ pub struct OuterSpace {
     log: Arc<ActionLog>,
     /// Shared by all sessions: holds the agent's windows on the virtual display.
     keeper: Arc<Keeper>,
+    /// Windows told they are still active while the user works elsewhere.
+    focus: Arc<FocusLock>,
     /// Top-level window of the last click: where typing goes when no `hwnd` is given.
     last_clicked: Arc<Mutex<Option<i64>>>,
 }
@@ -211,6 +213,19 @@ pub struct ReturnParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct LockFocusParams {
+    /// Window to lock (must be on the virtual display); one window, not its whole program.
+    hwnd: i64,
+    /// true locks, false unlocks (default true).
+    #[serde(default = "yes")]
+    enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CloseParams {
     /// Window to close (must be on the virtual display).
     hwnd: i64,
@@ -231,11 +246,14 @@ struct AgentWindow {
     rect: Rect,
     on_virtual_display: bool,
     minimized: bool,
+    /// Has the user's real focus.
     focused: bool,
+    /// Under `lock_focus`: told it is active while the user works elsewhere.
+    focus_locked: bool,
 }
 
 impl AgentWindow {
-    fn new(window: WindowInfo, display: Rect) -> Self {
+    fn new(window: WindowInfo, display: Rect, focus: &FocusLock) -> Self {
         AgentWindow {
             hwnd: window.hwnd,
             pid: window.pid,
@@ -246,6 +264,7 @@ impl AgentWindow {
             on_virtual_display: window.rect.fraction_inside(&display) > ON_DISPLAY,
             minimized: window.minimized,
             focused: window.focused,
+            focus_locked: focus.is_locked(window.hwnd),
         }
     }
 }
@@ -256,9 +275,10 @@ impl OuterSpace {
         power: Arc<PowerController>,
         log: Arc<ActionLog>,
         keeper: Arc<Keeper>,
+        focus: Arc<FocusLock>,
         last_clicked: Arc<Mutex<Option<i64>>>,
     ) -> Self {
-        OuterSpace { power, log, keeper, last_clicked }
+        OuterSpace { power, log, keeper, focus, last_clicked }
     }
 
     #[tool(description = "Whether OuterSpace is on and where its virtual display is. Call this first. Works even \
@@ -295,6 +315,7 @@ impl OuterSpace {
             "display": display,
             "work_area": work_area,
             "windows_on_display": windows,
+            "focus_locked": self.focus.locked(),
             "version": env!("CARGO_PKG_VERSION"),
         }))
     }
@@ -328,7 +349,7 @@ impl OuterSpace {
                 };
                 let mut result = json!({
                     "pid": launched.pid,
-                    "window": window.map(|w| AgentWindow::new(w, rect)),
+                    "window": window.map(|w| AgentWindow::new(w, rect, &self.focus)),
                     "pending": launched.pending,
                     "focus_repaired": launched.focus_repaired,
                     "handed_off": launched.handed_off,
@@ -352,7 +373,7 @@ impl OuterSpace {
         let windows: Vec<AgentWindow> = blocking(apps::list)
             .await?
             .into_iter()
-            .map(|w| AgentWindow::new(w, display))
+            .map(|w| AgentWindow::new(w, display, &self.focus))
             .filter(|w| params.all || w.on_virtual_display)
             .collect();
         json_result(windows)
@@ -465,6 +486,7 @@ impl OuterSpace {
                 self.log.record("close_window", args, true, if closed { "closed" } else { "still open" });
                 if closed {
                     self.keeper.forget(hwnd);
+                    self.focus.unlock(hwnd);
                 }
                 json_result(json!({ "closed": closed }))
             }
@@ -488,12 +510,54 @@ impl OuterSpace {
             Err(err) => return self.fail("return_window", args, err),
         }
         self.keeper.forget(hwnd);
+        self.focus.unlock(hwnd);
         match blocking(move || apps::bring_back(hwnd, false)).await? {
             Ok(_) => {
                 self.log.record("return_window", args, true, "");
                 json_result(json!({ "returned": true }))
             }
             Err(err) => self.fail("return_window", args, err),
+        }
+    }
+
+    #[tool(description = "Keep a window on the virtual display believing it is the active one while the user \
+                          works in another app, for programs that slow down or pause when they lose focus \
+                          (e.g. Roblox Studio renders at 1/4 of its frame rate). The user's real focus, mouse and \
+                          keyboard stay where they are. Experimental: it sends the app the notifications of \
+                          being activated, which apps that ask Windows directly ignore, so check the effect (a \
+                          screenshot, the app's FPS counter) rather than trusting `locked: true`. Ends by itself \
+                          when the window closes or leaves the display; `enabled: false` ends it now.")]
+    async fn lock_focus(&self, Parameters(params): Parameters<LockFocusParams>) -> ToolResult {
+        let display = match self.display() {
+            Ok(display) => display.rect(),
+            Err(off) => return Ok(off),
+        };
+        let args = json!({ "hwnd": params.hwnd, "enabled": params.enabled });
+        let hwnd = params.hwnd;
+        if !params.enabled {
+            let was = self.focus.unlock(hwnd);
+            self.log.record("lock_focus", args, true, if was { "unlocked" } else { "was not locked" });
+            return json_result(json!({ "locked": false, "was_locked": was }));
+        }
+        match blocking(move || apps::describe_window(hwnd)).await? {
+            Ok(window) if window.minimized => {
+                return tool_error("that window is minimized; restore it on the virtual display first (`move_window`)");
+            }
+            Ok(window) if window.rect.fraction_inside(&display) > ON_DISPLAY => {}
+            Ok(_) => return tool_error("OuterSpace only locks the focus of windows on the virtual display"),
+            Err(err) => return self.fail("lock_focus", args, err),
+        }
+        let focus = self.focus.clone();
+        match blocking(move || focus.lock(hwnd)).await? {
+            Ok(()) => {
+                self.log.record("lock_focus", args, true, "locked");
+                json_result(json!({
+                    "locked": true,
+                    "note": "The app was told it is active; whether it acts on it is up to the app. Compare a \
+                             screenshot or its FPS counter with the lock on and off.",
+                }))
+            }
+            Err(err) => self.fail("lock_focus", args, err),
         }
     }
 
@@ -619,7 +683,8 @@ impl OuterSpace {
                     user's mouse or keyboard; if a screenshot shows no effect, retry with input_mode \"borrow\", \
                     which briefly borrows the real cursor/keyboard once the user pauses. Never move or close the \
                     user's own windows unless they ask you to; if one ends up on the virtual display (`launch` \
-                    says `handed_off`), give it back with `return_window`."
+                    says `handed_off`), give it back with `return_window`. If an app slows down while the \
+                    user works elsewhere (games, Roblox Studio), try `lock_focus` on its window."
 )]
 impl ServerHandler for OuterSpace {}
 

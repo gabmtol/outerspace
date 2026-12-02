@@ -40,8 +40,8 @@ const status: Status = {
   windows:
     params.get("state") === "on"
       ? [
-          { hwnd: 1, title: "Untitled - Notepad", process: "Notepad.exe", icon: null },
-          { hwnd: 2, title: "Example Domain - Microsoft Edge", process: "msedge.exe", icon: null },
+          { hwnd: 1, title: "Untitled - Notepad", process: "Notepad.exe", icon: null, focusLocked: false },
+          { hwnd: 2, title: "Example Domain - Microsoft Edge", process: "msedge.exe", icon: null, focusLocked: true },
         ]
       : [],
   mode: { width: 1920, height: 1080, hz: 60 },
