@@ -2572,7 +2572,7 @@ dependencies = [
 
 [[package]]
 name = "outerspace"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "base64 0.23.1",
  "outerspace-core",
@@ -2590,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "outerspace-core"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "image",
  "jpeg-encoder",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "outerspace-mcp"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2622,7 +2622,7 @@ dependencies = [
 
 [[package]]
 name = "outerspace-shim"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "outerspace-core",
  "serde_json",
