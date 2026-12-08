@@ -188,7 +188,6 @@ pub async fn status(app: AppHandle) -> Status {
 pub async fn bring_back(app: AppHandle, hwnd: i64) -> Result<Status, String> {
     let state = app.state::<AppState>();
     state.keeper.forget(hwnd);
-    state.focus.unlock(hwnd);
     tauri::async_runtime::spawn_blocking(move || apps::bring_back(hwnd, true))
         .await
         .map_err(|e| e.to_string())?

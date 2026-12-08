@@ -214,7 +214,8 @@ pub struct ReturnParams {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct LockFocusParams {
-    /// Window to lock (must be on the virtual display); one window, not its whole program.
+    /// Window to lock, from `list_windows` (`all: true` lists the user's monitors too); one window, not
+    /// its whole program.
     hwnd: i64,
     /// true locks, false unlocks (default true).
     #[serde(default = "yes")]
@@ -368,6 +369,8 @@ impl OuterSpace {
     async fn list_windows(&self, Parameters(params): Parameters<ListParams>) -> ToolResult {
         let display = match self.display() {
             Ok(display) => display.rect(),
+            // With the display off, `all` still lists the user's windows (in desktop coordinates).
+            Err(_) if params.all => Rect::new(0, 0, 0, 0),
             Err(off) => return Ok(off),
         };
         let windows: Vec<AgentWindow> = blocking(apps::list)
@@ -510,7 +513,6 @@ impl OuterSpace {
             Err(err) => return self.fail("return_window", args, err),
         }
         self.keeper.forget(hwnd);
-        self.focus.unlock(hwnd);
         match blocking(move || apps::bring_back(hwnd, false)).await? {
             Ok(_) => {
                 self.log.record("return_window", args, true, "");
@@ -520,18 +522,15 @@ impl OuterSpace {
         }
     }
 
-    #[tool(description = "Keep a window on the virtual display believing it is the active one while the user \
-                          works in another app, for programs that slow down or pause when they lose focus \
-                          (e.g. Roblox Studio renders at 1/4 of its frame rate). The user's real focus, mouse and \
+    #[tool(description = "Keep a window believing it is the active one while the user works in another app, \
+                          for programs that slow down or pause when they lose focus (e.g. Roblox Studio renders \
+                          at 1/4 of its frame rate). Works on any window, on the virtual display or on the user's \
+                          monitors (lock the user's own windows only when they ask), even with OuterSpace off; \
+                          not minimized windows, which most apps stop drawing. The user's real focus, mouse and \
                           keyboard stay where they are. Experimental: it sends the app the notifications of \
-                          being activated, which apps that ask Windows directly ignore, so check the effect (a \
-                          screenshot, the app's FPS counter) rather than trusting `locked: true`. Ends by itself \
-                          when the window closes or leaves the display; `enabled: false` ends it now.")]
+                          being activated, which apps that ask Windows directly ignore, so check the effect \
+                          rather than trusting `locked: true`. Lasts until the window closes or `enabled: false`.")]
     async fn lock_focus(&self, Parameters(params): Parameters<LockFocusParams>) -> ToolResult {
-        let display = match self.display() {
-            Ok(display) => display.rect(),
-            Err(off) => return Ok(off),
-        };
         let args = json!({ "hwnd": params.hwnd, "enabled": params.enabled });
         let hwnd = params.hwnd;
         if !params.enabled {
@@ -541,10 +540,12 @@ impl OuterSpace {
         }
         match blocking(move || apps::describe_window(hwnd)).await? {
             Ok(window) if window.minimized => {
-                return tool_error("that window is minimized; restore it on the virtual display first (`move_window`)");
+                return tool_error(
+                    "that window is minimized: most apps stop drawing then, lock or not. Ask the \
+                                   user to restore it (it can stay behind other windows).",
+                );
             }
-            Ok(window) if window.rect.fraction_inside(&display) > ON_DISPLAY => {}
-            Ok(_) => return tool_error("OuterSpace only locks the focus of windows on the virtual display"),
+            Ok(_) => {}
             Err(err) => return self.fail("lock_focus", args, err),
         }
         let focus = self.focus.clone();
@@ -684,7 +685,8 @@ impl OuterSpace {
                     which briefly borrows the real cursor/keyboard once the user pauses. Never move or close the \
                     user's own windows unless they ask you to; if one ends up on the virtual display (`launch` \
                     says `handed_off`), give it back with `return_window`. If an app slows down while the \
-                    user works elsewhere (games, Roblox Studio), try `lock_focus` on its window."
+                    user works elsewhere (games, Roblox Studio), try `lock_focus` on its window; it also \
+                    works on the user's own windows when they ask."
 )]
 impl ServerHandler for OuterSpace {}
 

@@ -1,5 +1,5 @@
-//! Focus lock: makes an app on the virtual display believe it is still the active one while the
-//! user works elsewhere. Some apps slow down when they lose activation (Roblox Studio renders at a
+//! Focus lock: makes an app believe it is still the active one while the user works elsewhere —
+//! an app on the virtual display, or one on the user's own monitors (only when they ask for it). Some apps slow down when they lose activation (Roblox Studio renders at a
 //! quarter of its frame rate), which is the wrong thing for a window an agent is driving.
 //!
 //! Only the app's *idea* of being active changes: after Windows tells it it lost activation, it is
@@ -28,8 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_NCACTIVATE, WM_SETFOCUS,
 };
 
-use super::{AppError, Hwnd, frame_rect, give_foreground_to, handle};
-use crate::geom::Rect;
+use super::{AppError, Hwnd, give_foreground_to, handle};
 use crate::system::dpi_aware;
 
 const TICK: Duration = Duration::from_millis(50);
@@ -38,7 +37,6 @@ const TICK: Duration = Duration::from_millis(50);
 const AGAIN: Duration = Duration::from_millis(300);
 /// The app taking the foreground this soon after a notification took it because of it.
 const STEAL: Duration = Duration::from_millis(500);
-const ON_DISPLAY: f64 = 0.5;
 
 #[derive(Debug, Clone, Copy)]
 struct Locked {
@@ -73,9 +71,9 @@ pub struct FocusLock {
 }
 
 impl FocusLock {
-    /// `display` reports where the virtual display is, or `None` while it is off. A lock ends when
-    /// its window leaves the display (given back, minimized, display off) or closes.
-    pub fn start(display: impl Fn() -> Option<Rect> + Send + 'static) -> Self {
+    /// A lock lasts until its window closes or it is unlocked, wherever the window goes. A minimized
+    /// window stays locked, though most apps stop drawing while minimized anyway.
+    pub fn start() -> Self {
         let locks: Arc<Mutex<HashMap<Hwnd, Locked>>> = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
         let thread = std::thread::Builder::new()
@@ -85,10 +83,9 @@ impl FocusLock {
                 move || {
                     dpi_aware();
                     while !stop.load(Ordering::Relaxed) {
-                        let display = display();
                         let mut locks = lock(&locks);
                         if !locks.is_empty() {
-                            tick(&mut locks, display);
+                            tick(&mut locks);
                         }
                         drop(locks);
                         std::thread::sleep(TICK);
@@ -154,7 +151,7 @@ impl Drop for FocusLock {
     }
 }
 
-fn tick(locks: &mut HashMap<Hwnd, Locked>, display: Option<Rect>) {
+fn tick(locks: &mut HashMap<Hwnd, Locked>) {
     let foreground_pid = owner(unsafe { GetForegroundWindow() }).0;
     let now = Instant::now();
     locks.retain(|&hwnd, locked| {
@@ -166,10 +163,6 @@ fn tick(locks: &mut HashMap<Hwnd, Locked>, display: Option<Rect>) {
                 return false;
             }
         };
-        if !display.is_some_and(|display| frame_rect(window).fraction_inside(&display) > ON_DISPLAY) {
-            release(hwnd, *locked, "the window left the virtual display");
-            return false;
-        }
         let really_active = foreground_pid == locked.pid;
         if really_active && !locked.really_active {
             // Not the user's doing (they have not touched mouse or keyboard since): the app took the
@@ -285,7 +278,7 @@ mod tests {
         let hwnd: Hwnd = std::env::var("OUTERSPACE_LOCK_HWND").expect("OUTERSPACE_LOCK_HWND").parse().unwrap();
         let secs: u64 = std::env::var("OUTERSPACE_LOCK_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(15);
         let foreground = unsafe { GetForegroundWindow() };
-        let focus = FocusLock::start(|| Some(Rect::new(-100_000, -100_000, 200_000, 200_000)));
+        let focus = FocusLock::start();
         focus.lock(hwnd).expect("lock");
         println!("locked {hwnd} for {secs} s");
         std::thread::sleep(Duration::from_secs(secs));
@@ -344,8 +337,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         SEEN.lock().unwrap().clear();
 
-        // The whole screen counts as "the display" here.
-        let focus = FocusLock::start(|| Some(Rect::new(-100_000, -100_000, 200_000, 200_000)));
+        let focus = FocusLock::start();
         focus.lock(hwnd).expect("lock");
         std::thread::sleep(Duration::from_millis(600));
         let locked = SEEN.lock().unwrap().clone();

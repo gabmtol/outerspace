@@ -75,14 +75,8 @@ fn main() {
                     _ => None,
                 }
             }));
-            // Tells agent windows they are still active while the user works elsewhere.
-            let focus = Arc::new(FocusLock::start({
-                let power = power.clone();
-                move || match power.state() {
-                    PowerState::On { display } => Some(display.rect()),
-                    _ => None,
-                }
-            }));
+            // Tells windows (`lock_focus`) they are still active while the user works elsewhere.
+            let focus = Arc::new(FocusLock::start());
             let mcp_stop = CancellationToken::new();
             tauri::async_runtime::spawn({
                 let (power, keeper, focus, stop) = (power.clone(), keeper.clone(), focus.clone(), mcp_stop.clone());
